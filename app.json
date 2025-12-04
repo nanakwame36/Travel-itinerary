@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Travel Itinerary Planner",
+    "slug": "travel-itinerary-planner",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#4A90E2"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.travelitinerary.planner"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#4A90E2"
+      },
+      "package": "com.travelitinerary.planner"
+    },
+    "web": {},
+    "plugins": [
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "1198e309-1b1d-440b-a9e6-4284cc820b67"
+      }
+    },
+    "owner": "nanakwame93"
+  }
+}
