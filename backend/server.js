@@ -49,6 +49,7 @@ const currencyRoutes = require('./routes/currency')
 const aggregationRoutes = require('./routes/aggregation')
 const adaptiveRoutes = require('./routes/adaptive')
 const imageRoutes = require('./routes/images')
+const discoveryRoutes = require('./routes/discovery')
 
 app.use('/api/trips', tripRoutes)
 app.use('/api/activities', activityRoutes)
@@ -59,6 +60,7 @@ app.use('/api/currency', currencyRoutes)
 app.use('/api/search', aggregationRoutes)
 app.use('/api/adaptive', adaptiveRoutes)
 app.use('/api/images', imageRoutes)
+app.use('/api/discovery', discoveryRoutes)
 
 // Root route
 app.get('/', (req, res) => {

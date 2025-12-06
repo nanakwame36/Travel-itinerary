@@ -1,27 +1,22 @@
 import React from 'react'
-import Animated, { useAnimatedStyle } from 'react-native-reanimated'
-import { TouchableOpacity, Text, StyleSheet } from 'react-native'
+import Animated from 'react-native-reanimated'
+import { Pressable, Text, StyleSheet } from 'react-native'
 
-import usePressAnimation from '../hooks/usePressAnimation'
+import { usePressSpring } from '../motion/usePressSpring'
 
 export default function MagneticButton({ title, onPress, style }) {
-  const { scale, onPressIn, onPressOut } = usePressAnimation()
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }))
+  const { animatedStyle, pressIn, pressOut } = usePressSpring()
 
   return (
     <Animated.View style={[animatedStyle, styles.container]}>
-      <TouchableOpacity
+      <Pressable
         style={[styles.button, style]}
-        onPressIn={onPressIn}
-        onPressOut={onPressOut}
+        onPressIn={pressIn}
+        onPressOut={pressOut}
         onPress={onPress}
-        activeOpacity={0.8}
       >
         <Text style={styles.text}>{title}</Text>
-      </TouchableOpacity>
+      </Pressable>
     </Animated.View>
   )
 }

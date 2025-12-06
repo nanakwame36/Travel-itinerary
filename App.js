@@ -1,7 +1,7 @@
 import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { View, ActivityIndicator, StyleSheet, Platform } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 
@@ -11,6 +11,13 @@ import OnboardingWrapper from './src/components/OnboardingWrapper'
 import { AuthProvider, useAuth } from './src/context/AuthContext'
 import ThemeProvider from './src/providers/ThemeProvider'
 import MotionProvider from './src/providers/MotionProvider'
+import { MotionProvider as CoreMotionProvider } from './src/motion/MotionProvider'
+import { WallpaperProvider } from './src/wallpaper/WallpaperProvider'
+import { collectWallpaperContext } from './src/wallpaper/wallpaperContextService'
+// A13 Part 4: Motion tokens for consistent animations
+import { Motion } from './src/motion/motionTokens'
+// Import screens (keeping eager imports for React Navigation compatibility)
+// React Navigation doesn't support React.lazy directly, but Metro bundler will code-split automatically
 import AddActivityScreen from './src/screens/AddActivityScreen'
 import CreateTripScreen from './src/screens/CreateTripScreen'
 import DiscoverScreen from './src/screens/DiscoverScreen'
@@ -26,24 +33,60 @@ import TravelHomePage from './src/screens/TravelHomePage'
 import TripDetailScreen from './src/screens/TripDetailScreen'
 import TripsScreen from './src/screens/TripsScreen'
 import WishlistScreen from './src/screens/WishlistScreen'
+import CinematicFeedScreen from './src/screens/CinematicFeedScreen'
 import { initializeNotifications } from './src/services/notificationService'
 import { initSmartCursor } from './src/utils/cursorStyles'
 
 const Stack = createNativeStackNavigator()
+
+// A13 Part 4: Direction-aware navigation configurations
+const fade = {
+  animation: "fade",
+  animationDuration: Motion.durations.fast,
+}
+
+const slideLeft = {
+  animation: "slide_from_right",
+  animationDuration: Motion.durations.medium,
+}
+
+const slideRight = {
+  animation: "slide_from_left",
+  animationDuration: Motion.durations.medium,
+}
 
 // Main App Navigator (protected routes)
 function AppNavigator() {
   return (
     <Stack.Navigator
       initialRouteName="Home"
-      screenOptions={{
-        headerStyle: {
-          backgroundColor: '#4A90E2',
-        },
-        headerTintColor: '#fff',
-        headerTitleStyle: {
-          fontWeight: 'bold',
-        },
+      screenOptions={({ route }) => {
+        const isBack = route?.params?.navDirection === "back"
+        const isModal = route?.params?.modal === true
+
+        // A13 Part 4: Direction-aware navigation
+        let animationConfig = slideLeft // default forward
+        
+        if (isModal) {
+          animationConfig = fade
+        } else if (isBack) {
+          animationConfig = slideRight
+        }
+
+        return {
+          headerStyle: {
+            backgroundColor: '#4A90E2',
+          },
+          headerTintColor: '#fff',
+          headerTitleStyle: {
+            fontWeight: 'bold',
+          },
+          // A13 Part 4: Direction-aware transitions
+          ...animationConfig,
+          // A13 Part 4: Gesture-based back navigation
+          gestureEnabled: true,
+          gestureDirection: "horizontal",
+        }
       }}
     >
       <Stack.Screen
@@ -111,6 +154,11 @@ function AppNavigator() {
         component={AddActivityScreen}
         options={{ title: 'Add Activity' }}
       />
+      <Stack.Screen
+        name="CinematicFeed"
+        component={CinematicFeedScreen}
+        options={{ headerShown: false }}
+      />
     </Stack.Navigator>
   )
 }
@@ -132,6 +180,48 @@ function AuthNavigator() {
 // Root Navigator (switches between auth and app)
 function RootNavigator() {
   const { user, loading } = useAuth()
+  const [wallpaperCtx, setWallpaperCtx] = useState(null)
+
+  // Collect wallpaper context from real data (non-blocking)
+  useEffect(() => {
+    // Set fallback immediately for faster initial render
+        const hour = new Date().getHours()
+        let timeOfDay = "afternoon"
+        if (hour >= 22 || hour <= 6) timeOfDay = "night"
+        else if (hour >= 7 && hour <= 11) timeOfDay = "morning"
+        else if (hour >= 12 && hour <= 17) timeOfDay = "afternoon"
+        else if (hour >= 18 && hour <= 21) timeOfDay = "evening"
+        
+        setWallpaperCtx({ timeOfDay, weather: null, tripType: null, destination: null, signal: null })
+    
+    // Then fetch real context asynchronously (non-blocking)
+    if (user?.id) {
+      // Use setTimeout to defer heavy operation
+      const timeoutId = setTimeout(() => {
+        // Wrap in promise to handle errors gracefully
+        Promise.resolve()
+          .then(async () => {
+            try {
+              const ctx = await collectWallpaperContext(user.id)
+              if (ctx) {
+                setWallpaperCtx(ctx)
+      }
+            } catch (error) {
+              // Silently fail - fallback already set
+              // Don't log on Android to avoid console spam
+              if (__DEV__) {
+                console.warn('Wallpaper context collection failed:', error?.message || error)
+              }
+            }
+          })
+          .catch(() => {
+            // Double catch to ensure no unhandled rejections
+          })
+      }, 100) // Small delay to not block initial render
+      
+      return () => clearTimeout(timeoutId)
+    }
+  }, [user])
 
   // Debug logging
   React.useEffect(() => {
@@ -154,60 +244,87 @@ function RootNavigator() {
   console.log('🎯 RootNavigator - Rendering:', user ? 'AppNavigator' : 'AuthNavigator')
 
   return (
-    <NavigationContainer>
-      <StatusBar style="auto" />
-      {user ? <AppNavigator /> : <AuthNavigator />}
-    </NavigationContainer>
+    <WallpaperProvider context={wallpaperCtx || {}}>
+      <NavigationContainer>
+        <StatusBar style="auto" />
+        {user ? <AppNavigator /> : <AuthNavigator />}
+      </NavigationContainer>
+    </WallpaperProvider>
   )
 }
 
 // Main App Component with AuthProvider
 export default function App() {
-  // Handle Reanimated/Worklets errors gracefully (Expo Go compatibility)
+  // Handle Reanimated/Worklets errors gracefully (Development Client)
   useEffect(() => {
-    // Set up error handler early to catch Worklets errors
+    // Set up error handler early to catch Worklets errors and prevent crashes
     const errorHandler = (error) => {
-      const errorString = error?.toString() || error?.message || ''
+      if (!error) return false;
+      
+      const errorString = error?.toString() || error?.message || String(error) || ''
       if (
         errorString.includes('WorkletsError') ||
-        errorString.includes('Mismatch between JavaScript part and native part')
+        errorString.includes('Mismatch between JavaScript part and native part') ||
+        errorString.includes('Accelerometer') ||
+        errorString.includes('addListener')
       ) {
+        if (__DEV__) {
         console.warn(
-          '⚠️ Reanimated Worklets version mismatch (expected with Expo Go)',
-          '\n💡 Animations may be limited. For full functionality, use a development build.',
-          '\n📖 See docs/REANIMATED_EXPO_GO.md for details.'
+            '⚠️ Native module error (handled gracefully):',
+            errorString.substring(0, 100)
         )
-        return true // Error handled
+        }
+        return true // Error handled - prevent crash
       }
       return false
     }
 
-    // Override console.error to catch Worklets errors
+    // Override console.error to catch and handle errors
     const originalError = console.error
     console.error = (...args) => {
       const errorMsg = args[0]?.toString() || ''
       if (
         errorMsg.includes('WorkletsError') ||
-        errorMsg.includes('Mismatch between JavaScript part and native part')
+        errorMsg.includes('Mismatch between JavaScript part and native part') ||
+        errorMsg.includes('Accelerometer') ||
+        errorMsg.includes('addListener')
       ) {
-        console.warn(
-          '⚠️ Reanimated Worklets version mismatch (expected with Expo Go)',
-          '\n💡 Animations may be limited. For full functionality, use a development build.',
-          '\n📖 See docs/REANIMATED_EXPO_GO.md for details.'
-        )
-        return // Suppress the error
+        if (__DEV__) {
+          console.warn('⚠️ Native module error (suppressed):', errorMsg.substring(0, 100))
+        }
+        return // Suppress the error to prevent crash
       }
       originalError.apply(console, args)
     }
 
-    // Also set up global error handler
+    // Set up global error handler to catch unhandled errors
     if (typeof ErrorUtils !== 'undefined') {
       const originalHandler = ErrorUtils.getGlobalHandler()
       ErrorUtils.setGlobalHandler((error, isFatal) => {
-        if (!errorHandler(error)) {
+        if (errorHandler(error)) {
+          // Error was handled - don't crash
+          return
+        }
+        // Only call original handler if error wasn't handled
+        if (originalHandler) {
           originalHandler(error, isFatal)
         }
       })
+    }
+
+    // Also catch unhandled promise rejections
+    if (typeof global !== 'undefined' && !global.__unhandledRejectionHandler) {
+      global.__unhandledRejectionHandler = true
+      const originalUnhandledRejection = global.onunhandledrejection
+      global.onunhandledrejection = (event) => {
+        if (errorHandler(event?.reason || event)) {
+          event.preventDefault?.()
+          return false
+        }
+        if (originalUnhandledRejection) {
+          return originalUnhandledRejection(event)
+        }
+      }
     }
 
     return () => {
@@ -236,23 +353,23 @@ export default function App() {
     }
   }, [])
 
-  // Note: Expo development menu banner is controlled by Expo Go
-  // It typically auto-dismisses after a few seconds or when user taps it
-  // If it persists, user can tap the banner to dismiss it
-  // We ensure our UI doesn't conflict with it by proper z-index management
+  // Note: Expo development menu is available in Development Client
+  // It provides dev tools and debugging capabilities
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider>
-        <MotionProvider>
-          <AuthProvider>
-            <ExpoDevMenuHandler />
-            <OnboardingWrapper>
-              <RootNavigator />
-            </OnboardingWrapper>
-          </AuthProvider>
-        </MotionProvider>
-      </ThemeProvider>
+      <CoreMotionProvider>
+        <ThemeProvider>
+          <MotionProvider>
+            <AuthProvider>
+              <ExpoDevMenuHandler />
+              <OnboardingWrapper>
+                <RootNavigator />
+              </OnboardingWrapper>
+            </AuthProvider>
+          </MotionProvider>
+        </ThemeProvider>
+      </CoreMotionProvider>
     </GestureHandlerRootView>
   )
 }

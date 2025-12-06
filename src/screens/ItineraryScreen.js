@@ -7,7 +7,9 @@ import {
   ScrollView,
   TouchableOpacity,
   Platform,
+  Text,
 } from 'react-native'
+import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated'
 
 import { checkTrip, createTestSignals } from '../api/adaptive'
 import ActivityItem from '../components/ActivityItem'
@@ -19,11 +21,13 @@ import OptimizeTodayButton from '../components/OptimizeTodayButton'
 import SafeEmoji from '../components/SafeEmoji'
 import SafeText from '../components/SafeText'
 import SmartAlertsBar from '../components/SmartAlertsBar'
+import ItineraryDayCard from '../components/ItineraryDayCard'
 import { useAuth } from '../context/AuthContext'
 import { useAdaptiveSignals } from '../hooks/useAdaptiveSignals'
 import { useTrips } from '../hooks/useTrips'
 import useTheme from '../hooks/useTheme'
 import MotionProvider from '../providers/MotionProvider'
+import { useParallax } from '../motion/useParallax'
 import { colors, shadows } from '../utils/typography'
 
 export default function ItineraryScreen({ route, navigation }) {
@@ -124,18 +128,34 @@ export default function ItineraryScreen({ route, navigation }) {
   // Extract itinerary structure for mood engine
   const itineraryData = trip?.itinerary_data?.itinerary || 
     (trip?.activities ? [{ activities: trip.activities }] : [])
+  
+  // A13 Part 2: Animated header with parallax
+  const { translateY, onScroll } = useParallax(0.25)
+  
+  const headerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      translateY.value,
+      [0, 80],
+      [1, 0],
+    ),
+    transform: [{ translateY: translateY.value * 0.4 }],
+  }))
 
   return (
     <MotionProvider signals={signals || []} itinerary={itineraryData}>
       <LinearGradient colors={gradientColors} style={{ flex: 1 }}>
-        <ScrollView style={[styles.container, { backgroundColor: 'transparent' }]}>
-      <View style={[styles.header, { backgroundColor: theme.palette.card, borderBottomColor: theme.palette.border }]}>
+        <Animated.ScrollView 
+          style={[styles.container, { backgroundColor: 'transparent' }]}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+        >
+      <Animated.View style={[styles.header, { backgroundColor: theme.palette.card, borderBottomColor: theme.palette.border }, headerStyle]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.palette.text} />
         </TouchableOpacity>
         <SafeText style={[styles.headerTitle, { color: theme.palette.text }]}>Itinerary</SafeText>
         <View style={styles.placeholder} />
-      </View>
+      </Animated.View>
 
       <View style={styles.content}>
         {/* Smart Alerts Bar */}
@@ -194,17 +214,12 @@ export default function ItineraryScreen({ route, navigation }) {
             <SafeText style={styles.sectionTitle}>AI-generated itinerary</SafeText>
             <View style={styles.itineraryContainer}>
               {trip.itinerary_data.itinerary.map((day, dayIndex) => (
-                <View
+                <ItineraryDayCard
                   key={dayIndex}
-                  style={[
-                    styles.dayCard,
-                    dayIndex === trip.itinerary_data.itinerary.length - 1 &&
-                      styles.dayCardLast,
-                  ]}
+                  day={day}
+                  dayIndex={dayIndex}
+                  formatDate={formatDate}
                 >
-                  <SafeText style={styles.dayTitle}>
-                    Day {dayIndex + 1} - {day.date ? formatDate(day.date) : 'Date TBD'}
-                  </SafeText>
                   {day.activities && day.activities.length > 0 ? (
                     <View style={styles.dayActivities}>
                       {day.activities.map((activity, actIndex) => (
@@ -250,7 +265,7 @@ export default function ItineraryScreen({ route, navigation }) {
                       No activities scheduled
                     </SafeText>
                   )}
-                </View>
+                </ItineraryDayCard>
               ))}
             </View>
           </View>
@@ -583,7 +598,7 @@ export default function ItineraryScreen({ route, navigation }) {
           </View>
         </View>
       )}
-      </ScrollView>
+      </Animated.ScrollView>
       </LinearGradient>
     </MotionProvider>
   )

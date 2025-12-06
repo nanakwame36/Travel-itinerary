@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import React from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native'
+import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated'
 
 import { useAuth } from '../context/AuthContext'
 import { typography, colors, spacing } from '../utils/typography'
@@ -79,6 +80,14 @@ export default function BottomNavigation() {
     <View style={styles.container}>
       {navItems.map(item => {
         const active = isActive(item)
+        
+        // A13 Part 3: Animated tab icon with lift + glow
+        const animatedStyle = useAnimatedStyle(() => ({
+          transform: [{ translateY: active ? withSpring(-6) : withSpring(0) }],
+          shadowOpacity: active ? 0.25 : 0,
+          shadowRadius: active ? 6 : 0,
+        }))
+        
         return (
           <TouchableOpacity
             key={item.route}
@@ -86,11 +95,13 @@ export default function BottomNavigation() {
             onPress={() => handlePress(item)}
             activeOpacity={0.7}
           >
-            <Ionicons
-              name={active ? item.activeIcon : item.icon}
-              size={24}
-              color={active ? colors.primary : '#666'}
-            />
+            <Animated.View style={animatedStyle}>
+              <Ionicons
+                name={active ? item.activeIcon : item.icon}
+                size={26}
+                color={active ? "#4C7DFA" : "#888"}
+              />
+            </Animated.View>
             <Text style={[styles.navLabel, active && styles.navLabelActive]}>
               {item.name}
             </Text>

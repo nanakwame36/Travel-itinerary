@@ -37,7 +37,7 @@ try {
   console.log('\n✅ Downgrade complete!')
   console.log('⚠️  Note: Some newer animation features may not be available.')
   console.log('💡 To restore v4.x, run: npm install react-native-reanimated@^4.2.0')
-  console.log('\n🔄 Restart your Expo server: npm start -- --clear')
+  console.log('\n🔄 Restart your Expo server:npm start -- --clear')
 } catch (error) {
   console.error('❌ Error during downgrade:', error.message)
   process.exit(1)

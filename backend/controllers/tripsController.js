@@ -1,5 +1,6 @@
 const supabase = require('../db/supabaseClient')
 const { generateItinerary } = require('../services/aiItineraryService')
+const { autoLayoutItinerary } = require('../services/adaptive_engine/smartItineraryLayout')
 
 /**
  * Get user's trips
@@ -171,7 +172,7 @@ async function generateItineraryRoute(req, res) {
     }
 
     // Generate itinerary using AI service
-    const itinerary = await generateItinerary({
+    let itinerary = await generateItinerary({
       destination,
       startDate,
       endDate,
@@ -181,6 +182,19 @@ async function generateItineraryRoute(req, res) {
       pace,
       preferences,
     })
+
+    // Apply smart auto-layout to generated itinerary before saving
+    const tripForLayout = {
+      itinerary_data: itinerary,
+      trip_type: preferences.tripType || 'leisure',
+      destination,
+    }
+    const optimizedLayout = await autoLayoutItinerary(tripForLayout, [])
+    
+    // Use optimized layout if available
+    if (optimizedLayout && optimizedLayout.itinerary) {
+      itinerary = optimizedLayout
+    }
 
     // Save to database if userId provided
     if (userId) {
@@ -194,7 +208,7 @@ async function generateItineraryRoute(req, res) {
           end_date: endDate,
           description: `AI-generated itinerary for ${destination}`,
           status: 'planned',
-          itinerary_data: itinerary, // Store full itinerary data
+          itinerary_data: itinerary, // Store optimized itinerary
         })
         .select()
         .single()

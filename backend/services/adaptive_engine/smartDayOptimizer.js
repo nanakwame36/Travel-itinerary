@@ -7,6 +7,7 @@
 const supabase = require('../../db/supabaseClient')
 
 const signals = require('./signals')
+const { autoLayoutItinerary } = require('./smartItineraryLayout')
 
 /**
  * Optimize itinerary for a trip based on active signals
@@ -54,8 +55,29 @@ async function optimizeDay(tripId) {
       JSON.stringify(itineraryData, null, 2)
     )
 
-    // Apply optimizations based on signals
-    const optimizedItinerary = applyOptimizations(itineraryData, activeSignals)
+    // First apply smart auto-layout (distance clustering, meal insertion, etc.)
+    let autoLayoutResult
+    try {
+      autoLayoutResult = await autoLayoutItinerary(trip, activeSignals)
+      console.log('[smartDayOptimizer] Auto-layout result:', {
+        hasItinerary: !!autoLayoutResult?.itinerary,
+        itineraryLength: autoLayoutResult?.itinerary?.length || 0,
+      })
+    } catch (layoutError) {
+      console.error('[smartDayOptimizer] Auto-layout error:', layoutError)
+      // Continue with original itinerary if auto-layout fails
+      autoLayoutResult = itineraryData
+    }
+
+    // Ensure we have the correct structure
+    const layoutOptimized = autoLayoutResult?.itinerary || itineraryData?.itinerary || []
+    const baseItinerary = {
+      ...itineraryData,
+      itinerary: layoutOptimized,
+    }
+
+    // Then apply signal-specific optimizations
+    const optimizedItinerary = applyOptimizations(baseItinerary, activeSignals)
 
     // Update trip with optimized itinerary
     const { error: updateError } = await supabase

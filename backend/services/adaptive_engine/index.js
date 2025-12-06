@@ -10,6 +10,7 @@ const geoMonitor = require('./geoMonitor')
 const groupMonitor = require('./groupMonitor')
 const mealTimingMonitor = require('./mealTimingMonitor')
 const weatherMonitor = require('./weatherMonitor')
+const { autoLayoutItinerary } = require('./smartItineraryLayout')
 
 /**
  * Run all monitors for a trip

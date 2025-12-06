@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient'
 import React, { useRef, useMemo } from 'react'
-import { View, StyleSheet, ScrollView, Platform, Text } from 'react-native'
-import Animated from 'react-native-reanimated'
+import { View, StyleSheet, ScrollView, Platform, Text, TouchableOpacity } from 'react-native'
+import Animated, { useAnimatedStyle, interpolate } from 'react-native-reanimated'
 
 import AppHeader from '../components/AppHeader'
 import BottomNavigation from '../components/BottomNavigation'
@@ -11,7 +11,7 @@ import MinimalDestinationsSection from '../components/MinimalDestinationsSection
 import MinimalFooter from '../components/MinimalFooter'
 import PremiumSearchModule from '../components/PremiumSearchModule'
 import useTheme from '../hooks/useTheme'
-import useParallax from '../hooks/useParallax'
+import { useParallax } from '../motion/useParallax'
 import { useScrollFade } from '../utils/scrollFade'
 import { initSmoothScroll, setupScrollAnimations } from '../utils/smoothScroll'
 import { spacing } from '../utils/typography'
@@ -24,7 +24,7 @@ import '../styles/globalStyles'
 export default function MinimalHomePage({ navigation }) {
   const scrollViewRef = useRef(null)
   const { theme } = useTheme()
-  const { scrollY, onScroll } = useParallax()
+  const { translateY, onScroll } = useParallax(0.35)
 
   // Initialize smooth scrolling
   React.useEffect(() => {
@@ -36,8 +36,19 @@ export default function MinimalHomePage({ navigation }) {
     }
   }, [])
   
-  // Animated styles
+  // Animated styles - create scrollY shared value for compatibility
+  const scrollY = translateY // Use translateY as scrollY for compatibility
   const headerFade = useScrollFade(scrollY, 0, 80)
+  
+  // Wallpaper parallax animation
+  const wallpaperAnimated = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }))
+  
+  // Optional dimming overlay animation
+  const dimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(translateY.value, [0, 200], [0, 0.35]),
+  }))
 
   // Memoized handlers
   const handleSearch = useMemo(
@@ -100,7 +111,7 @@ export default function MinimalHomePage({ navigation }) {
         {/* Parallax Hero Header */}
         <View style={{ position: 'relative', height: 240, width: '100%' }}>
           <ParallaxHero
-            scrollY={scrollY}
+            scrollY={translateY}
             image="https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=1920&q=80&auto=format&fit=crop"
             height={240}
           />
@@ -120,6 +131,9 @@ export default function MinimalHomePage({ navigation }) {
               bottom: 0,
             }}
           />
+          
+          {/* Optional dimming overlay */}
+          <Animated.View style={[styles.dimOverlay, dimStyle]} />
 
           {/* Header text with fade */}
           <Animated.View
@@ -166,6 +180,14 @@ export default function MinimalHomePage({ navigation }) {
         {/* AI Trip Generator CTA */}
         <MinimalCTASection onGenerateTrip={handleGenerateTrip} />
 
+        {/* Cinematic Travel Feed Button */}
+        <TouchableOpacity
+          style={styles.cinematicButton}
+          onPress={() => navigation?.navigate('CinematicFeed')}
+        >
+          <Text style={styles.cinematicButtonText}>🎬 Cinematic Travel Feed</Text>
+        </TouchableOpacity>
+
         {/* Footer */}
         <MinimalFooter />
       </Animated.ScrollView>
@@ -193,5 +215,34 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' && {
       height: 70,
     }),
+  },
+  wallpaper: {
+    position: 'absolute',
+    width: '100%',
+    height: '120%', // Extra height for parallax effect
+    top: -40,
+    left: 0,
+    right: 0,
+  },
+  dimOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#000',
+  },
+  cinematicButton: {
+    backgroundColor: '#111',
+    padding: 16,
+    borderRadius: 12,
+    marginTop: 20,
+    marginHorizontal: 16,
+  },
+  cinematicButtonText: {
+    color: '#fff',
+    fontSize: 18,
+    textAlign: 'center',
+    fontWeight: '700',
   },
 })

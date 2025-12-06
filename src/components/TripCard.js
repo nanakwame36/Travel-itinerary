@@ -4,17 +4,22 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
   Platform,
+  Pressable,
 } from 'react-native'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 
 import { getDestinationImage } from '../api/images'
 import useTheme from '../hooks/useTheme'
-import usePressAnimation from '../hooks/usePressAnimation'
+import { useHoverSpring } from '../motion/useHoverSpring'
+import { usePressSpring } from '../motion/usePressSpring'
+import { useTiltMotion } from '../motion/useTiltMotion'
+import { useCardTilt } from '../motion/useCardTilt'
+import { useLift } from '../motion/useLift'
 import { glowStyle } from '../theme/glow'
 import { handleImageError } from '../utils/unsplash'
+import AnimatedImage from './AnimatedImage'
 
 import SafeText from './SafeText'
 
@@ -105,7 +110,11 @@ const getDestinationImageUrl = destination => {
 
 export default function TripCard({ trip, onPress, onDelete }) {
   const { theme } = useTheme()
-  const { scale, onPressIn, onPressOut } = usePressAnimation()
+  const { animatedStyle: hoverStyle, onHoverIn, onHoverOut } = useHoverSpring()
+  const { animatedStyle: pressStyle, pressIn, pressOut } = usePressSpring()
+  const tiltStyle = useTiltMotion(5)
+  const cardTilt = useCardTilt()
+  const lift = useLift()
   const [imageUrl, setImageUrl] = useState(null)
   const [imageLoading, setImageLoading] = useState(true)
   const [imageError, setImageError] = useState(false)
@@ -113,10 +122,6 @@ export default function TripCard({ trip, onPress, onDelete }) {
   const [imgSrc, setImgSrc] = useState(null)
   const [fallback, setFallback] = useState(false)
   const imageUrlRef = useRef(null)
-
-  const cardAnim = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }))
 
   useEffect(() => {
     // Determine the URL to use
@@ -214,26 +219,48 @@ export default function TripCard({ trip, onPress, onDelete }) {
   }
 
   return (
-    <Animated.View style={cardAnim}>
-      <TouchableOpacity
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.palette.card,
-            borderColor: theme.palette.border,
-            borderWidth: 1,
-            borderRadius: 16,
-          },
-          glowStyle(theme, 1.3),
-        ]}
-        onPress={onPress}
-        onPressIn={onPressIn}
-        onPressOut={onPressOut}
-        activeOpacity={0.7}
+    <Animated.View
+      style={[hoverStyle, pressStyle, tiltStyle]}
+      onMouseEnter={onHoverIn}
+      onMouseLeave={onHoverOut}
+    >
+      <View
+        onTouchMove={(e) => {
+          const { width = 300, height = 200 } = e.nativeEvent.target?.getBoundingClientRect?.() || {}
+          cardTilt.onTouchMove(
+            e.nativeEvent.locationX,
+            e.nativeEvent.locationY,
+            width,
+            height
+          )
+        }}
+        onTouchEnd={cardTilt.reset}
       >
+        <Animated.View style={[cardTilt.style, lift.style]}>
+          <Pressable
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.palette.card,
+                borderColor: theme.palette.border,
+                borderWidth: 1,
+                borderRadius: 16,
+              },
+              glowStyle(theme, 1.3),
+            ]}
+            onPress={onPress}
+            onPressIn={() => {
+              pressIn()
+              lift.onPressIn()
+            }}
+            onPressOut={() => {
+              pressOut()
+              lift.onPressOut()
+            }}
+          >
       {imgSrc && !imageError ? (
         <View style={styles.imageContainer}>
-          <Image
+          <AnimatedImage
             source={imgSrc}
             style={[
               styles.coverImage,
@@ -329,7 +356,9 @@ export default function TripCard({ trip, onPress, onDelete }) {
           </View>
         </View>
       </View>
-      </TouchableOpacity>
+          </Pressable>
+        </Animated.View>
+      </View>
     </Animated.View>
   )
 }

@@ -202,12 +202,26 @@ export const createTestSignals = async tripId => {
  */
 export const applyAlternativeChange = async (tripId, signalId, alternative) => {
   try {
+    console.log('[applyAlternativeChange] Sending request:', {
+      tripId,
+      signalId,
+      alternative: {
+        name: alternative?.name || alternative?.title,
+        source: alternative?.source,
+        rating: alternative?.rating,
+      },
+    })
+
     const response = await fetch(`${API_BASE_URL}/adaptive/${tripId}/applyAlternative`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ signalId, alternative }),
+      body: JSON.stringify({ 
+        signalId, 
+        alternative, // 👈 FIX — send the actual activity object
+        activity: alternative, // Also send as 'activity' for backward compatibility
+      }),
     })
 
     const data = await response.json()

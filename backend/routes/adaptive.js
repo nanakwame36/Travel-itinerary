@@ -9,6 +9,7 @@ const router = express.Router()
 const adaptiveEngine = require('../services/adaptive_engine')
 const signals = require('../services/adaptive_engine/signals')
 const smartDayOptimizer = require('../services/adaptive_engine/smartDayOptimizer')
+const { autoLayoutItinerary } = require('../services/adaptive_engine/smartItineraryLayout')
 
 /**
  * GET /adaptive/:tripId/signals
@@ -63,8 +64,41 @@ router.post('/:tripId/applyChanges', async (req, res) => {
       })
     }
 
+    // Get trip for auto-layout
+    const supabase = require('../db/supabaseClient')
+    const { data: trip, error: tripError } = await supabase
+      .from('trips')
+      .select('*')
+      .eq('id', tripId)
+      .single()
+
+    if (tripError || !trip) {
+      return res.status(404).json({
+        success: false,
+        error: 'Trip not found',
+      })
+    }
+
+    // Get active signals for auto-layout
+    const activeSignals = await signals.getSignals(tripId, 'pending')
+
+    // Apply smart auto-layout
+    const newLayout = await autoLayoutItinerary(trip, activeSignals)
+
+    // Update trip with optimized layout
+    const { error: updateError } = await supabase
+      .from('trips')
+      .update({
+        itinerary_data: newLayout,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', tripId)
+
+    if (updateError) {
+      throw updateError
+    }
+
     // Apply optimization for this specific signal
-    // (In a full implementation, would apply just this signal's changes)
     const result = await smartDayOptimizer.optimizeDay(tripId)
 
     // Mark signal as applied
@@ -126,12 +160,28 @@ router.post('/:tripId/dismissSignal', async (req, res) => {
 router.post('/:tripId/applyAlternative', async (req, res) => {
   try {
     const { tripId } = req.params
-    const { signalId, alternative } = req.body
+    const { signalId, alternative, activity } = req.body
 
-    if (!signalId || !alternative) {
+    // Use alternative or activity (for backward compatibility)
+    const activityToUse = alternative || activity
+
+    // A14 Patch - Part 3: Backend Safeguard + Logging Upgrade
+    if (!activityToUse || !activityToUse.name && !activityToUse.title) {
+      console.warn('[applyAlternative] ❌ Missing activity. Using fallback.')
+      return applyFallbackAlternative(signalId, req, res)
+    }
+
+    console.log('[applyAlternative] ✅ Received activity:', {
+      name: activityToUse.name || activityToUse.title,
+      source: activityToUse.source,
+      rating: activityToUse.rating,
+      category: activityToUse.category,
+    })
+
+    if (!signalId) {
       return res.status(400).json({
         success: false,
-        error: 'signalId and alternative are required',
+        error: 'signalId is required',
       })
     }
 
@@ -172,24 +222,32 @@ router.post('/:tripId/applyAlternative', async (req, res) => {
       }
     }
 
-    // Parse activity if it's a string
-    let activity = targetSignal.activity
-    if (typeof activity === 'string') {
+    // Parse activity from signal if it's a string (for reference)
+    let signalActivity = targetSignal.activity
+    if (typeof signalActivity === 'string') {
       try {
-        activity = JSON.parse(activity)
+        signalActivity = JSON.parse(signalActivity)
       } catch (e) {
-        activity = null
+        signalActivity = null
       }
     }
 
+    // Use the activity from request body (A14 Patch - Part 3)
+    const alternativeActivity = activityToUse
+
     console.log('[applyAlternative] Signal type:', targetSignal.type)
     console.log('[applyAlternative] Suggested changes:', JSON.stringify(suggestedChanges, null, 2))
-    console.log('[applyAlternative] Activity:', activity)
+    console.log('[applyAlternative] Signal activity (reference):', signalActivity)
+    console.log('[applyAlternative] Alternative activity (from request):', {
+      name: alternativeActivity.name || alternativeActivity.title,
+      source: alternativeActivity.source,
+      rating: alternativeActivity.rating,
+    })
 
     // Find the activity to replace from the signal
     // For test signals (pacing, food), we may not have specific activities
     let affectedActivity = suggestedChanges.affectedActivities?.[0] || 
-                          (activity ? { activityId: activity.id || activity.activityId, activityName: activity.name || activity.activityName || activity.title } : null)
+                          (signalActivity ? { activityId: signalActivity.id || signalActivity.activityId, activityName: signalActivity.name || signalActivity.activityName || signalActivity.title } : null)
 
     // For test signals without specific activities, use the signal type to determine the date
     let targetDate = null
@@ -273,17 +331,17 @@ router.post('/:tripId/applyAlternative', async (req, res) => {
           day.activities[activityIndex] = {
             ...originalActivity,
             id: originalActivity.id || `alt_${Date.now()}`,
-            name: alternative.title || alternative.name,
-            title: alternative.title || alternative.name,
-            category: alternative.category || originalActivity.category,
-            description: alternative.description || originalActivity.description,
-            image: alternative.image || originalActivity.image,
-            image_url: alternative.image || originalActivity.image_url,
-            location: alternative.location || originalActivity.location,
-            rating: alternative.rating || originalActivity.rating,
+            name: alternativeActivity.title || alternativeActivity.name,
+            title: alternativeActivity.title || alternativeActivity.name,
+            category: alternativeActivity.category || originalActivity.category,
+            description: alternativeActivity.description || originalActivity.description,
+            image: alternativeActivity.image || originalActivity.image,
+            image_url: alternativeActivity.image || originalActivity.image_url,
+            location: alternativeActivity.location || originalActivity.location,
+            rating: alternativeActivity.rating || originalActivity.rating,
             replacedFrom: originalActivity.name || originalActivity.title,
             replacedAt: new Date().toISOString(),
-            source: alternative.source || 'alternative',
+            source: alternativeActivity.source || 'alternative',
           }
           replaced = true
           break
@@ -326,15 +384,15 @@ router.post('/:tripId/applyAlternative', async (req, res) => {
 
       targetDay.activities.push({
         id: `alt_${Date.now()}`,
-        name: alternative.title || alternative.name,
-        title: alternative.title || alternative.name,
-        category: alternative.category || 'Activity',
-        description: alternative.description || '',
-        image: alternative.image,
-        image_url: alternative.image,
-        location: alternative.location,
-        rating: alternative.rating,
-        source: alternative.source || 'alternative',
+        name: alternativeActivity.title || alternativeActivity.name,
+        title: alternativeActivity.title || alternativeActivity.name,
+        category: alternativeActivity.category || 'Activity',
+        description: alternativeActivity.description || '',
+        image: alternativeActivity.image,
+        image_url: alternativeActivity.image,
+        location: alternativeActivity.location,
+        rating: alternativeActivity.rating,
+        source: alternativeActivity.source || 'alternative',
         start_time: '10:00',
         addedFromSignal: targetSignal.type,
         addedAt: new Date().toISOString(),
@@ -343,11 +401,18 @@ router.post('/:tripId/applyAlternative', async (req, res) => {
       console.log('[applyAlternative] Added alternative activity to day:', normalizedTargetDate)
     }
 
-    // Update trip with modified itinerary
+    // Apply smart auto-layout after adding alternative
+    const activeSignals = await signals.getSignals(tripId, 'pending')
+    const optimizedLayout = await autoLayoutItinerary(
+      { ...trip, itinerary_data: itineraryData },
+      activeSignals
+    )
+
+    // Update trip with optimized layout
     const { error: updateError } = await supabase
       .from('trips')
       .update({
-        itinerary_data: itineraryData,
+        itinerary_data: optimizedLayout,
         updated_at: new Date().toISOString(),
       })
       .eq('id', tripId)
@@ -363,7 +428,7 @@ router.post('/:tripId/applyAlternative', async (req, res) => {
       success: true,
       message: 'Alternative activity applied successfully',
       replaced,
-      itinerary: itineraryData,
+      itinerary: optimizedLayout,
     })
   } catch (error) {
     console.error('Error applying alternative:', error)
@@ -383,6 +448,25 @@ router.post('/:tripId/optimize', async (req, res) => {
   try {
     const { tripId } = req.params
 
+    // Get trip for auto-layout
+    const supabase = require('../db/supabaseClient')
+    const { data: trip, error: tripError } = await supabase
+      .from('trips')
+      .select('*')
+      .eq('id', tripId)
+      .single()
+
+    if (tripError || !trip) {
+      return res.status(404).json({
+        success: false,
+        error: 'Trip not found',
+      })
+    }
+
+    // Get active signals for auto-layout
+    const activeSignals = await signals.getSignals(tripId, 'pending')
+
+    // Run full optimization (which includes auto-layout internally)
     const result = await smartDayOptimizer.optimizeDay(tripId)
 
     // Always return itinerary, even if no signals
@@ -544,5 +628,139 @@ router.post('/:tripId/check', async (req, res) => {
     })
   }
 })
+
+/**
+ * A14 Patch - Part 4: Fallback Alternative Creation
+ * Creates a fallback activity when the request doesn't include a valid activity
+ */
+async function applyFallbackAlternative(signalId, req, res) {
+  try {
+    const { tripId } = req.params
+    const supabase = require('../db/supabaseClient')
+
+    console.log('[applyAlternative] ⚠ Using fallback alternative')
+
+    // Get trip
+    const { data: trip, error: tripError } = await supabase
+      .from('trips')
+      .select('*')
+      .eq('id', tripId)
+      .single()
+
+    if (tripError || !trip) {
+      return res.status(404).json({
+        success: false,
+        error: 'Trip not found',
+      })
+    }
+
+    // Get signal
+    const signalsList = await signals.getSignals(tripId)
+    const targetSignal = signalsList.find(s => s.id === signalId)
+
+    if (!targetSignal) {
+      return res.status(404).json({
+        success: false,
+        error: 'Signal not found',
+      })
+    }
+
+    // Create fallback activity
+    const fallback = {
+      id: `alt_${Date.now()}`,
+      name: 'Suggested Activity',
+      title: 'Suggested Activity',
+      category: 'general',
+      source: 'fallback',
+      start_time: '10:00',
+      addedFromSignal: 'fallback',
+      description: 'Alternative activity suggested by the system',
+    }
+
+    // Get itinerary data
+    let itineraryData = trip.itinerary_data || { itinerary: [] }
+    if (typeof itineraryData === 'string') {
+      try {
+        itineraryData = JSON.parse(itineraryData)
+      } catch (e) {
+        itineraryData = { itinerary: [] }
+      }
+    }
+
+    if (!itineraryData.itinerary || !Array.isArray(itineraryData.itinerary)) {
+      itineraryData.itinerary = []
+    }
+
+    // Use trip start date as target date
+    const targetDate = trip.start_date || new Date().toISOString().split('T')[0]
+    let normalizedTargetDate = targetDate
+    try {
+      if (typeof targetDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+        normalizedTargetDate = targetDate
+      } else {
+        normalizedTargetDate = new Date(targetDate).toISOString().split('T')[0]
+      }
+    } catch (e) {
+      normalizedTargetDate = new Date().toISOString().split('T')[0]
+    }
+
+    // Find or create day
+    let targetDay = itineraryData.itinerary.find(d => {
+      if (!d.date) return false
+      let dayDate = null
+      try {
+        if (typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date)) {
+          dayDate = d.date
+        } else {
+          dayDate = new Date(d.date).toISOString().split('T')[0]
+        }
+      } catch {
+        return false
+      }
+      return dayDate === normalizedTargetDate
+    })
+
+    if (!targetDay) {
+      targetDay = {
+        date: normalizedTargetDate,
+        activities: [],
+      }
+      itineraryData.itinerary.push(targetDay)
+      itineraryData.itinerary.sort((a, b) => new Date(a.date) - new Date(b.date))
+    }
+
+    if (!targetDay.activities) {
+      targetDay.activities = []
+    }
+
+    targetDay.activities.push(fallback)
+
+    // Update trip
+    const { error: updateError } = await supabase
+      .from('trips')
+      .update({
+        itinerary_data: itineraryData,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', tripId)
+
+    if (updateError) {
+      throw updateError
+    }
+
+    return res.json({
+      success: true,
+      message: 'Fallback alternative activity added',
+      itinerary: itineraryData,
+    })
+  } catch (error) {
+    console.error('[applyAlternative] Error in fallback:', error)
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to apply fallback alternative',
+      message: error.message,
+    })
+  }
+}
 
 module.exports = router

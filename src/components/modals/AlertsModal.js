@@ -13,6 +13,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native'
+import Animated, { SlideInUp, SlideOutDown } from 'react-native-reanimated'
 
 import { LinearGradient } from 'expo-linear-gradient'
 import { applyChanges, dismissSignal, createTestSignals } from '../../api/adaptive'
@@ -136,13 +137,17 @@ export default function AlertsModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={[styles.overlay, { backgroundColor: 'rgba(0, 0, 0, 0.5)' }]}>
         <LinearGradient
           colors={theme.gradient}
           style={{ flex: 1, paddingTop: 80 }}
         >
-          <View style={[styles.container, { backgroundColor: 'transparent' }]}>
+          <Animated.View 
+            entering={SlideInUp.springify().damping(20)}
+            exiting={SlideOutDown.springify().mass(0.4)}
+            style={[styles.container, { backgroundColor: 'transparent' }]}
+          >
             <View style={[styles.header, { borderBottomColor: theme.palette.border }]}>
               <SafeText style={[styles.title, { color: theme.palette.text }]}>Smart Trip Alerts</SafeText>
               <TouchableOpacity onPress={onClose} style={styles.closeButton}>
@@ -298,7 +303,7 @@ export default function AlertsModal({
               ))
             )}
             </ScrollView>
-          </View>
+          </Animated.View>
         </LinearGradient>
       </View>
     </Modal>

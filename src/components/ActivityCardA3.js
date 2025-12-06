@@ -1,20 +1,23 @@
 import React, { useState } from 'react'
-import { View, Image, TouchableOpacity } from 'react-native'
+import { View, Pressable } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import Animated, { useAnimatedStyle } from 'react-native-reanimated'
+import Animated from 'react-native-reanimated'
 
 import SafeText from './SafeText'
 import useTheme from '../hooks/useTheme'
-import usePressAnimation from '../hooks/usePressAnimation'
+import { usePressSpring } from '../motion/usePressSpring'
+import { useLift } from '../motion/useLift'
 import SmartBadge from './SmartBadge'
 import { spacing } from '../theme/spacing'
 import { typography } from '../theme/typography'
 import { glowStyle } from '../theme/glow'
 import { handleImageError } from '../utils/unsplash'
+import AnimatedImage from './AnimatedImage'
 
 export default function ActivityCardA3({ activity, signals }) {
   const { theme } = useTheme()
-  const { scale, onPressIn, onPressOut } = usePressAnimation()
+  const { animatedStyle, pressIn, pressOut } = usePressSpring()
+  const lift = useLift()
   const imageUrl = activity.image_url || activity.image || null
   const [imgSrc, setImgSrc] = useState(imageUrl ? { uri: imageUrl } : null)
 
@@ -22,10 +25,6 @@ export default function ActivityCardA3({ activity, signals }) {
   const activitySignals = signals?.filter(
     s => s.activity_id === activity.id || s.activity_id === activity._id
   ) || []
-
-  const cardAnim = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }))
 
   const formatTime = timeString => {
     if (!timeString) return ''
@@ -65,8 +64,8 @@ export default function ActivityCardA3({ activity, signals }) {
       />
 
       {/* Card */}
-      <Animated.View style={cardAnim}>
-        <TouchableOpacity
+      <Animated.View style={[animatedStyle, lift.style]}>
+        <Pressable
           style={{
             flex: 1,
             backgroundColor: theme.palette.card,
@@ -76,8 +75,14 @@ export default function ActivityCardA3({ activity, signals }) {
             borderColor: theme.palette.border,
             ...glowStyle(theme, 0.8),
           }}
-          onPressIn={onPressIn}
-          onPressOut={onPressOut}
+          onPressIn={() => {
+            pressIn()
+            lift.onPressIn()
+          }}
+          onPressOut={() => {
+            pressOut()
+            lift.onPressOut()
+          }}
         >
         {/* Time and Title Row */}
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.xs }}>
@@ -141,7 +146,7 @@ export default function ActivityCardA3({ activity, signals }) {
 
         {/* Image */}
         {imgSrc && (
-          <Image
+          <AnimatedImage
             source={imgSrc}
             style={{
               width: '100%',
@@ -153,7 +158,7 @@ export default function ActivityCardA3({ activity, signals }) {
             onError={handleImageError(setImgSrc, activity.category?.toLowerCase() || 'travel')}
           />
         )}
-        </TouchableOpacity>
+        </Pressable>
       </Animated.View>
     </View>
   )
